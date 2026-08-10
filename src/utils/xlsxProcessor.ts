@@ -26,7 +26,42 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
         
         const transactions: ParsedTransaction[] = [];
         let entryIndex = 1;
-        
+
+        // ADITIVO: detectar índices das colunas pelo cabeçalho (suporta layouts com
+        // coluna extra "INFORMAÇÕES COMPLEMENTARES"). Se não achar, mantém 0,1,2,3.
+        const norm = (v: any) =>
+          String(v ?? '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .trim()
+            .toUpperCase();
+
+        let colDate = 0;
+        let colDoc = 1;
+        let colDesc = 2;
+        let colInfo = -1;
+        let colAmount = 3;
+
+        for (let h = 0; h < Math.min(15, jsonData.length); h++) {
+          const hRow = jsonData[h] as any[];
+          if (!hRow) continue;
+          const cells = hRow.map(norm);
+          const dIdx = cells.findIndex(c => c === 'DATA');
+          const vIdx = cells.findIndex(c => c === 'VALOR');
+          if (dIdx >= 0 && vIdx >= 0) {
+            colDate = dIdx;
+            colAmount = vIdx;
+            const docIdx = cells.findIndex(c => c === 'DOCUMENTO');
+            const descIdx = cells.findIndex(c => c === 'HISTORICO');
+            const infoIdx = cells.findIndex(c => c.startsWith('INFORMACOES'));
+            if (docIdx >= 0) colDoc = docIdx;
+            if (descIdx >= 0) colDesc = descIdx;
+            if (infoIdx >= 0) colInfo = infoIdx;
+            console.log('XLSX header detected:', { colDate, colDoc, colDesc, colInfo, colAmount });
+            break;
+          }
+        }
+
         // Processar dados do extrato bancário
         for (let i = 0; i < jsonData.length; i++) {
           const row = jsonData[i] as any[];
@@ -39,10 +74,12 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
             continue;
           }
           
-          const dateValue = row[0];
-          const documentValue = row[1];
-          const descriptionValue = row[2];
-          const amountValue = row[3];
+          const dateValue = row[colDate];
+          const documentValue = row[colDoc];
+          const descriptionValue = row[colDesc];
+          const amountValue = row[colAmount];
+          const infoValue = colInfo >= 0 ? row[colInfo] : undefined;
+
           
           // Pular linhas de cabeçalho ou linhas vazias
           if (!dateValue || dateValue === 'DATA' || dateValue === 'EXTRATO CONTA CORRENTE') {
