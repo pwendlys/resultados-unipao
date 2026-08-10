@@ -172,6 +172,18 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
           
           // Construir descrição completa
           let fullDescription = String(descriptionValue || '').trim();
+
+          // ADITIVO: quando existe coluna "INFORMAÇÕES COMPLEMENTARES", anexar seu conteúdo
+          if (colInfo >= 0) {
+            const infoText = String(infoValue || '')
+              .replace(/[\r\n]+/g, ' - ')
+              .replace(/\s{2,}/g, ' ')
+              .trim();
+            if (infoText) {
+              fullDescription = fullDescription ? `${fullDescription} - ${infoText}` : infoText;
+            }
+          }
+
           
           // Para extratos bancários, podemos ter descrição adicional nas próximas linhas
           // Vamos verificar se as próximas linhas contêm informações adicionais
