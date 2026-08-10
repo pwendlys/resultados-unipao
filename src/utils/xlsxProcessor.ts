@@ -26,7 +26,42 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
         
         const transactions: ParsedTransaction[] = [];
         let entryIndex = 1;
-        
+
+        // ADITIVO: detectar índices das colunas pelo cabeçalho (suporta layouts com
+        // coluna extra "INFORMAÇÕES COMPLEMENTARES"). Se não achar, mantém 0,1,2,3.
+        const norm = (v: any) =>
+          String(v ?? '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .trim()
+            .toUpperCase();
+
+        let colDate = 0;
+        let colDoc = 1;
+        let colDesc = 2;
+        let colInfo = -1;
+        let colAmount = 3;
+
+        for (let h = 0; h < Math.min(15, jsonData.length); h++) {
+          const hRow = jsonData[h] as any[];
+          if (!hRow) continue;
+          const cells = hRow.map(norm);
+          const dIdx = cells.findIndex(c => c === 'DATA');
+          const vIdx = cells.findIndex(c => c === 'VALOR');
+          if (dIdx >= 0 && vIdx >= 0) {
+            colDate = dIdx;
+            colAmount = vIdx;
+            const docIdx = cells.findIndex(c => c === 'DOCUMENTO');
+            const descIdx = cells.findIndex(c => c === 'HISTORICO');
+            const infoIdx = cells.findIndex(c => c.startsWith('INFORMACOES'));
+            if (docIdx >= 0) colDoc = docIdx;
+            if (descIdx >= 0) colDesc = descIdx;
+            if (infoIdx >= 0) colInfo = infoIdx;
+            console.log('XLSX header detected:', { colDate, colDoc, colDesc, colInfo, colAmount });
+            break;
+          }
+        }
+
         // Processar dados do extrato bancário
         for (let i = 0; i < jsonData.length; i++) {
           const row = jsonData[i] as any[];
@@ -39,10 +74,12 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
             continue;
           }
           
-          const dateValue = row[0];
-          const documentValue = row[1];
-          const descriptionValue = row[2];
-          const amountValue = row[3];
+          const dateValue = row[colDate];
+          const documentValue = row[colDoc];
+          const descriptionValue = row[colDesc];
+          const amountValue = row[colAmount];
+          const infoValue = colInfo >= 0 ? row[colInfo] : undefined;
+
           
           // Pular linhas de cabeçalho ou linhas vazias
           if (!dateValue || dateValue === 'DATA' || dateValue === 'EXTRATO CONTA CORRENTE') {
@@ -78,6 +115,11 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
           let amount: number = 0;
           let type: 'entrada' | 'saida' = 'entrada';
           
+          if (typeof amountValue === 'number' && !isNaN(amountValue)) {
+            // ADITIVO: célula numérica nativa do Excel — usar direto (preserva decimais)
+            type = amountValue < 0 ? 'saida' : 'entrada';
+            amount = Math.abs(amountValue);
+          } else {
           // Padrões para valores: "- 50,00 D", "2.504,21 C", etc.
           const creditMatch = amountStr.match(/([\d.,]+)\s*C$/);
           const debitMatch = amountStr.match(/-?\s*([\d.,]+)\s*D$/);
@@ -100,7 +142,17 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
             type = 'saida';
           } else {
             // Tentar extrair número simples
-            const numStr = amountStr.replace(/[^\d.,-]/g, '').replace(/\./g, '').replace(',', '.');
+            const cleaned = amountStr.replace(/[^\d.,-]/g, '');
+            let numStr: string;
+            if (cleaned.includes(',')) {
+              // Formato brasileiro: ponto = milhar, vírgula = decimal
+              numStr = cleaned.replace(/\./g, '').replace(',', '.');
+            } else if (/^-?\d+\.\d{1,2}$/.test(cleaned)) {
+              // ADITIVO: ponto como separador decimal (ex.: "-365.7")
+              numStr = cleaned;
+            } else {
+              numStr = cleaned.replace(/\./g, '');
+            }
             amount = parseFloat(numStr);
             if (isNaN(amount)) {
               console.log(`Skipping row ${i} - could not parse amount:`, amountStr);
@@ -110,6 +162,8 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
             type = amount < 0 ? 'saida' : 'entrada';
             amount = Math.abs(amount);
           }
+          }
+
           
           if (isNaN(amount) || amount <= 0) {
             console.log(`Skipping row ${i} - invalid amount:`, amount);
@@ -118,6 +172,18 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
           
           // Construir descrição completa
           let fullDescription = String(descriptionValue || '').trim();
+
+          // ADITIVO: quando existe coluna "INFORMAÇÕES COMPLEMENTARES", anexar seu conteúdo
+          if (colInfo >= 0) {
+            const infoText = String(infoValue || '')
+              .replace(/[\r\n]+/g, ' - ')
+              .replace(/\s{2,}/g, ' ')
+              .trim();
+            if (infoText) {
+              fullDescription = fullDescription ? `${fullDescription} - ${infoText}` : infoText;
+            }
+          }
+
           
           // Para extratos bancários, podemos ter descrição adicional nas próximas linhas
           // Vamos verificar se as próximas linhas contêm informações adicionais
