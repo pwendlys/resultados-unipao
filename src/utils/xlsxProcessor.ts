@@ -115,6 +115,11 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
           let amount: number = 0;
           let type: 'entrada' | 'saida' = 'entrada';
           
+          if (typeof amountValue === 'number' && !isNaN(amountValue)) {
+            // ADITIVO: célula numérica nativa do Excel — usar direto (preserva decimais)
+            type = amountValue < 0 ? 'saida' : 'entrada';
+            amount = Math.abs(amountValue);
+          } else {
           // Padrões para valores: "- 50,00 D", "2.504,21 C", etc.
           const creditMatch = amountStr.match(/([\d.,]+)\s*C$/);
           const debitMatch = amountStr.match(/-?\s*([\d.,]+)\s*D$/);
@@ -137,7 +142,17 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
             type = 'saida';
           } else {
             // Tentar extrair número simples
-            const numStr = amountStr.replace(/[^\d.,-]/g, '').replace(/\./g, '').replace(',', '.');
+            const cleaned = amountStr.replace(/[^\d.,-]/g, '');
+            let numStr: string;
+            if (cleaned.includes(',')) {
+              // Formato brasileiro: ponto = milhar, vírgula = decimal
+              numStr = cleaned.replace(/\./g, '').replace(',', '.');
+            } else if (/^-?\d+\.\d{1,2}$/.test(cleaned)) {
+              // ADITIVO: ponto como separador decimal (ex.: "-365.7")
+              numStr = cleaned;
+            } else {
+              numStr = cleaned.replace(/\./g, '');
+            }
             amount = parseFloat(numStr);
             if (isNaN(amount)) {
               console.log(`Skipping row ${i} - could not parse amount:`, amountStr);
@@ -147,6 +162,8 @@ export const parseXLSX = (file: File): Promise<ParsedTransaction[]> => {
             type = amount < 0 ? 'saida' : 'entrada';
             amount = Math.abs(amount);
           }
+          }
+
           
           if (isNaN(amount) || amount <= 0) {
             console.log(`Skipping row ${i} - invalid amount:`, amount);
