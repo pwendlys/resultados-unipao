@@ -30,7 +30,11 @@ import {
   Loader2,
   Trash2,
   Calendar,
-  CheckCircle2
+  CheckCircle2,
+  Filter,
+  RefreshCw,
+  Search,
+  Clock
 } from 'lucide-react';
 import { useAllFiscalReports, useFiscalReportsActions } from '@/hooks/useFiscalReports';
 import { useTreasurerReportsSummary, TreasurerReportSummary } from '@/hooks/useTreasurerReportsSummary';
@@ -49,14 +53,50 @@ import FiscalDiligencesModal from '@/components/fiscal/FiscalDiligencesModal';
 import TreasurerSignatureModal from '@/components/treasurer/TreasurerSignatureModal';
 import { cn } from '@/lib/utils';
 
+type ReportStage = 'review' | 'sign' | 'pdf' | 'finished' | 'unknown';
+const defaultFilters = { account: 'all', month: 'all', stage: 'all', pending: 'all', order: 'newest', search: '' };
+const storageKey = 'unipao-treasurer-report-filters-v1';
+const initialFilters = (): typeof defaultFilters => {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
+    return { ...defaultFilters, ...Object.fromEntries(Object.keys(defaultFilters).filter(key => typeof saved?.[key] === 'string').map(key => [key, saved[key]])) };
+  } catch { return { ...defaultFilters }; }
+};
+const monthKey = (value: string) => {
+  const match = /^(\d{1,2})\/(\d{4})$/.exec(value.trim());
+  return match && Number(match[1]) >= 1 && Number(match[1]) <= 12 ? match[2] + '-' + match[1].padStart(2, '0') : value;
+};
+const monthLabel = (key: string) => {
+  if (!/^\d{4}-\d{2}$/.test(key)) return key;
+  const [year, month] = key.split('-').map(Number);
+  const label = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, 1)));
+  return label.charAt(0).toUpperCase() + label.slice(1);
+};
+const normalizeText = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const getReportStage = (status: string, hasPdf: boolean, summary?: TreasurerReportSummary): ReportStage => {
+  if (hasPdf || status === 'finished' || summary?.hasFinalPdf) return 'finished';
+  if (!summary) return 'unknown';
+  const ready = summary.pendingTransactions === 0 && summary.signatureCount >= 3 && summary.allDiligencesConfirmed;
+  if (!ready) return 'review';
+  return summary.hasTreasurerSigned ? 'pdf' : 'sign';
+};
+const stageLabels: Record<ReportStage, string> = { review: 'Em andamento', sign: 'Aguardando Tesouraria', pdf: 'Pronto para gerar PDF', finished: 'Concluído', unknown: 'Situação indisponível' };
+const stages: ReportStage[] = ['review', 'sign', 'pdf', 'finished', 'unknown'];
+const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
 interface TreasurerFiscalAreaProps {
   onNavigateToPage?: (page: string) => void;
 }
 
 const TreasurerFiscalArea = ({ onNavigateToPage }: TreasurerFiscalAreaProps) => {
   const { toast } = useToast();
-  const { data: reports = [], isLoading } = useAllFiscalReports();
-  const { data: summaries = [] } = useTreasurerReportsSummary();
+  const reportsQuery = useAllFiscalReports();
+  const summaryQuery = useTreasurerReportsSummary();
+  const { data: reports = [] } = reportsQuery;
+  const { data: summaries = [] } = summaryQuery;
+  const [filters, setFilters] = useState(initialFilters);
+  useEffect(() => { try { sessionStorage.setItem(storageKey, JSON.stringify(filters)); } catch { /* optional persistence */ } }, [filters]);
+  const summaryById = React.useMemo(() => new Map(summaries.map(summary => [summary.reportId, summary])), [summaries]);
   const { deleteFiscalReport } = useFiscalReportsActions();
 
   const [signaturesModal, setSignaturesModal] = useState<{
@@ -103,17 +143,60 @@ const TreasurerFiscalArea = ({ onNavigateToPage }: TreasurerFiscalAreaProps) => 
     }
   };
 
-  const getStatusBadge = (summary: TreasurerReportSummary | undefined, reportStatus: string) => {
-    if (summary?.isFinished || reportStatus === 'finished') {
-      return <Badge className="bg-green-500">Concluído</Badge>;
-    }
-    if (summary && summary.pendingTransactions === 0 && summary.signatureCount >= 3 && summary.allDiligencesConfirmed) {
-      return <Badge className="bg-amber-500">Pronto para Final</Badge>;
-    }
-    return <Badge variant="outline">Em Andamento</Badge>;
+  const getStatusBadge = (summary: TreasurerReportSummary | undefined, reportStatus: string, hasPdf: boolean) => {
+    const stage = getReportStage(reportStatus, hasPdf, summary);
+    return <Badge variant={stage === 'review' || stage === 'unknown' ? 'outline' : 'default'} className={cn(
+      stage === 'finished' && 'bg-green-600 hover:bg-green-600 text-white',
+      stage === 'sign' && 'bg-amber-600 hover:bg-amber-600 text-white',
+      stage === 'pdf' && 'bg-blue-600 hover:bg-blue-600 text-white'
+    )}>{stageLabels[stage]}</Badge>;
   };
+  const accounts = Array.from(new Set(reports.map(report => report.account_type))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const months = Array.from(new Set(reports.map(report => monthKey(report.competencia)))).sort().reverse();
+  const setFilter = (key: keyof typeof defaultFilters, value: string) => setFilters(prev => ({ ...prev, [key]: value }));
+  const refresh = () => { void reportsQuery.refetch(); void summaryQuery.refetch(); };
+  const isRefreshing = reportsQuery.isFetching || summaryQuery.isFetching;
+  const isFiltered = Object.keys(defaultFilters).some(key => filters[key as keyof typeof defaultFilters] !== defaultFilters[key as keyof typeof defaultFilters]);
+  const scopedReports = reports.filter(report => {
+    const summary = summaryById.get(report.id);
+    const stage = getReportStage(report.status, !!report.pdf_url, summary);
+    const search = normalizeText(filters.search);
+    const text = normalizeText([report.title, report.account_type, report.competencia, monthLabel(monthKey(report.competencia))].join(' '));
+    const pending = filters.pending;
+    const matchesPending = pending === 'all' || (stage !== 'finished' && !!summary && (
+      (pending === 'fiscal' && summary.signatureCount < 3) ||
+      (pending === 'review' && summary.pendingTransactions > 0) ||
+      (pending === 'diligence' && !summary.allDiligencesConfirmed) ||
+      (pending === 'treasurer' && stage === 'sign') ||
+      (pending === 'pdf' && stage === 'pdf')
+    ));
+    return (filters.account === 'all' || report.account_type === filters.account)
+      && (filters.month === 'all' || monthKey(report.competencia) === filters.month)
+      && (!search || text.includes(search)) && matchesPending;
+  });
+  const counts = Object.fromEntries(stages.map(stage => [stage, scopedReports.filter(report => getReportStage(report.status, !!report.pdf_url, summaryById.get(report.id)) === stage).length]));
+  const filteredReports = scopedReports.filter(report => filters.stage === 'all' || getReportStage(report.status, !!report.pdf_url, summaryById.get(report.id)) === filters.stage)
+    .sort((a, b) => {
+      const month = monthKey(a.competencia).localeCompare(monthKey(b.competencia));
+      return month ? (filters.order === 'oldest' ? month : -month)
+        : a.account_type.localeCompare(b.account_type, 'pt-BR') || a.title.localeCompare(b.title, 'pt-BR') || a.id.localeCompare(b.id);
+    });
+  const groups = new Map<string, typeof reports>();
+  for (const report of filteredReports) {
+    const key = monthKey(report.competencia);
+    const group = groups.get(key) || [];
+    group.push(report);
+    groups.set(key, group);
+  }
+  if (reportsQuery.isError || summaryQuery.isError) {
+    return <Card><CardContent className="py-10 text-center space-y-3">
+      <AlertCircle className="h-8 w-8 mx-auto text-muted-foreground" />
+      <p>Não foi possível carregar os relatórios e o andamento das assinaturas.</p>
+      <Button variant="outline" onClick={refresh}>Tentar novamente</Button>
+    </CardContent></Card>;
+  }
 
-  if (isLoading) {
+  if (reportsQuery.isLoading || summaryQuery.isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
@@ -133,24 +216,69 @@ const TreasurerFiscalArea = ({ onNavigateToPage }: TreasurerFiscalAreaProps) => 
         </div>
       </div>
 
-      {reports.length === 0 ? (
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        {[
+          { key: 'all', label: 'Total de relatórios', count: scopedReports.length, icon: FileText, color: 'text-foreground' },
+          { key: 'review', label: 'Em andamento', count: counts.review, icon: Clock, color: 'text-orange-600' },
+          { key: 'sign', label: 'Aguardando assinatura', count: counts.sign, icon: PenTool, color: 'text-amber-600' },
+          { key: 'pdf', label: 'Prontos para PDF', count: counts.pdf, icon: FileCheck, color: 'text-blue-600' },
+          { key: 'finished', label: 'Concluídos', count: counts.finished, icon: CheckCircle2, color: 'text-green-600' },
+        ].map(item => (
+          <button key={item.key} type="button" aria-pressed={filters.stage === item.key} onClick={() => setFilter('stage', filters.stage === item.key ? 'all' : item.key)}
+            className={cn('rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', filters.stage === item.key && 'border-primary ring-1 ring-primary/30')}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs sm:text-sm text-muted-foreground font-medium">{item.label}</span>
+              <item.icon className={cn('h-4 w-4 shrink-0', item.color)} />
+            </div>
+            <p className={cn('text-2xl font-bold tabular-nums mt-2', item.color)}>{item.count}</p>
+          </button>
+        ))}
+      </div>
+      {counts.unknown > 0 && <p className="text-sm text-muted-foreground">{counts.unknown} relatório(s) com situação ainda indisponível. Atualize para conferir.</p>}
+      <Card>
+        <CardContent className="p-4 md:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-semibold"><Filter className="h-4 w-4 text-primary" /> Filtrar relatórios</h2>
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" size="sm" disabled={!isFiltered} onClick={() => setFilters({ ...defaultFilters })}>Limpar filtros</Button>
+              <Button variant="outline" size="sm" onClick={refresh} disabled={isRefreshing} className="gap-1.5"><RefreshCw className={cn('h-3.5 w-3.5', isRefreshing && 'animate-spin')} /> Atualizar</Button>
+            </div>
+          </div>
+          <label className="block space-y-1.5 text-sm font-medium">
+            <span>Buscar relatório</span>
+            <div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><input className={cn(selectClass, 'pl-9')} value={filters.search} onChange={e => setFilter('search', e.target.value)} placeholder="Nome, conta ou competência..." /></div>
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
+            <label className="space-y-1.5 block text-sm font-medium"><span>Conta</span><select className={selectClass} value={filters.account} onChange={e => setFilter('account', e.target.value)}><option value="all">Todas as contas</option>{accounts.map(account => <option key={account} value={account}>{account}</option>)}</select></label>
+            <label className="space-y-1.5 block text-sm font-medium"><span>Competência</span><select className={selectClass} value={filters.month} onChange={e => setFilter('month', e.target.value)}><option value="all">Todos os meses</option>{months.map(month => <option key={month} value={month}>{monthLabel(month)}</option>)}</select></label>
+            <label className="space-y-1.5 block text-sm font-medium"><span>Situação</span><select className={selectClass} value={filters.stage} onChange={e => setFilter('stage', e.target.value)}><option value="all">Todas as situações</option>{stages.map(stage => <option key={stage} value={stage}>{stageLabels[stage]}</option>)}</select></label>
+            <label className="space-y-1.5 block text-sm font-medium"><span>Pendências</span><select className={selectClass} value={filters.pending} onChange={e => setFilter('pending', e.target.value)}><option value="all">Todas</option><option value="fiscal">Faltam assinaturas fiscais</option><option value="review">Transações pendentes</option><option value="diligence">Diligências não confirmadas</option><option value="treasurer">Falta assinatura da Tesouraria</option><option value="pdf">Falta gerar o PDF</option></select></label>
+            <label className="space-y-1.5 block text-sm font-medium"><span>Ordem dos meses</span><select className={selectClass} value={filters.order} onChange={e => setFilter('order', e.target.value)}><option value="newest">Mais recentes primeiro</option><option value="oldest">Mais antigos primeiro</option></select></label>
+          </div>
+          <p role="status" className="text-sm text-muted-foreground">Exibindo <strong className="text-foreground">{filteredReports.length}</strong> de {reports.length} relatórios fiscais</p>
+        </CardContent>
+      </Card>
+      {filteredReports.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center">
             <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
             <p className="text-muted-foreground">
-              Nenhum relatório fiscal foi criado ainda.
+              {reports.length === 0 ? 'Nenhum relatório fiscal foi criado ainda.' : 'Nenhum relatório corresponde aos filtros selecionados.'}
             </p>
+            {isFiltered && <Button variant="outline" className="mt-4" onClick={() => setFilters({ ...defaultFilters })}>Limpar filtros</Button>}
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-4">
-          <h2 className="text-lg font-semibold text-muted-foreground">
-            Relatórios Fiscais ({reports.length})
-          </h2>
-          
-          <div className="grid gap-4">
-            {reports.map((report) => {
-              const summary = summaries.find(s => s.reportId === report.id);
+        <div className="space-y-6">
+          {Array.from(groups.entries()).map(([month, monthReports]) => (
+            <section key={month} className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+                <h2 className="text-lg font-semibold">{monthLabel(month)}</h2>
+                <span className="text-sm text-muted-foreground">{monthReports.length} {monthReports.length === 1 ? 'relatório' : 'relatórios'}</span>
+              </div>
+              <div className="grid gap-3">
+              {monthReports.map((report) => {
+              const summary = summaryById.get(report.id);
               return (
                 <TreasurerReportCard 
                   key={report.id} 
@@ -179,8 +307,10 @@ const TreasurerFiscalArea = ({ onNavigateToPage }: TreasurerFiscalAreaProps) => 
                   getStatusBadge={getStatusBadge}
                 />
               );
-            })}
-          </div>
+              })}
+              </div>
+            </section>
+          ))}
         </div>
       )}
 
@@ -295,7 +425,7 @@ interface TreasurerReportCardProps {
   onViewDiligences: () => void;
   onSignAsTreasurer: () => void;
   onDelete: () => void;
-  getStatusBadge: (summary: TreasurerReportSummary | undefined, status: string) => JSX.Element;
+  getStatusBadge: (summary: TreasurerReportSummary | undefined, status: string, hasPdf: boolean) => JSX.Element;
 }
 
 const TreasurerReportCard = ({ 
@@ -467,7 +597,7 @@ const TreasurerReportCard = ({
   const generateTooltip = getGenerateTooltip();
 
   return (
-    <Card className="hover:shadow-md transition-shadow">
+    <Card className={cn('hover:shadow-md transition-shadow', getReportStage(report.status, !!report.pdf_url, summary) === 'sign' && 'border-amber-500/40', getReportStage(report.status, !!report.pdf_url, summary) === 'pdf' && 'border-blue-500/40')}>
       {/* Linha Principal: Título + Status + Data */}
       <CardHeader className="pb-3">
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
@@ -478,7 +608,7 @@ const TreasurerReportCard = ({
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            {getStatusBadge(summary, report.status)}
+            {getStatusBadge(summary, report.status, !!report.pdf_url)}
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
               <Calendar className="h-3 w-3" />
               {new Date(report.created_at).toLocaleDateString('pt-BR')}
@@ -559,6 +689,9 @@ const TreasurerReportCard = ({
           </div>
         </div>
         
+        {!hasFinalPdf && generateTooltip && (
+          <p className="flex items-center gap-2 text-xs text-muted-foreground"><AlertCircle className="h-3.5 w-3.5 shrink-0" />{generateTooltip}</p>
+        )}
         {/* Ações */}
         <div className="flex flex-wrap justify-end gap-2">
           <Button 
