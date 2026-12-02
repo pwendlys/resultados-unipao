@@ -1,5 +1,6 @@
 
 import { useState } from 'react';
+import { BANK_ACCOUNTS, bankAccountColor, bankAccountLabel, type BankAccountType } from '@/lib/bankAccounts';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,34 +16,11 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
 
-export type AccountType = 'BOLETOS' | 'MENSALIDADES E TX ADM' | 'APORTE E JOIA' | 'Cora' | 'ALL';
+export type AccountType = BankAccountType | 'ALL';
 
 export const ACCOUNT_TYPES: { value: AccountType; label: string; description: string }[] = [
-  {
-    value: 'ALL',
-    label: 'Todas as Contas',
-    description: 'Consolidado de todas as contas'
-  },
-  {
-    value: 'BOLETOS',
-    label: 'Boletos',
-    description: 'Boletos e pagamentos das mercadorias'
-  },
-  {
-    value: 'MENSALIDADES E TX ADM',
-    label: 'Mensalidades e Tx Adm',
-    description: 'Mensalidades de taxas administrativas e despesas da cooperativa'
-  },
-  {
-    value: 'APORTE E JOIA',
-    label: 'Aporte e Joia',
-    description: 'Aporte e joia dos cooperados e investimentos da cooperativa'
-  },
-  {
-    value: 'Cora',
-    label: 'Cora',
-    description: 'Conta bancária Cora'
-  }
+  { value: 'ALL', label: 'Todas as Contas', description: 'Consolidado de todas as contas' },
+  ...BANK_ACCOUNTS,
 ];
 
 interface ReportFiltersProps {
@@ -68,18 +46,11 @@ export const ReportFilters = ({
   const [toPopoverOpen, setToPopoverOpen] = useState(false);
 
   const getAccountBadge = (accountType: AccountType) => {
-    const account = ACCOUNT_TYPES.find(type => type.value === accountType);
-    const colors = {
-      'ALL': 'bg-gray-100 text-gray-800',
-      'BOLETOS': 'bg-blue-100 text-blue-800',
-      'MENSALIDADES E TX ADM': 'bg-orange-100 text-orange-800',
-      'APORTE E JOIA': 'bg-green-100 text-green-800',
-      'Cora': 'bg-purple-100 text-purple-800'
-    };
+
     
     return (
-      <Badge className={`${colors[accountType]} text-sm px-3 py-1`}>
-        {account?.label || accountType}
+      <Badge className={`${bankAccountColor(accountType)} text-sm px-3 py-1`}>
+        {accountType === 'ALL' ? 'Todas as Contas' : bankAccountLabel(accountType)}
       </Badge>
     );
   };

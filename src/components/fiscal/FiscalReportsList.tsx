@@ -20,6 +20,7 @@ import {
 import { useFiscalReports } from '@/hooks/useFiscalReports';
 
 import { cn } from '@/lib/utils';
+import { accountFilterValues, bankAccountLabel } from '@/lib/bankAccounts';
 
 interface FiscalReportsListProps {
   onNavigateToPage?: (page: string) => void;
@@ -190,7 +191,7 @@ const FiscalReportsList = ({ onNavigateToPage }: FiscalReportsListProps) => {
   const reportIds = useMemo(() => reports.map(r => r.id).sort(), [reports]);
   const statsQuery = useListStats(reportIds);
   const reportStats = statsQuery.data || {};
-  const accounts = Array.from(new Set(reports.map(r => r.account_type))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const accounts = accountFilterValues(reports.map(report => report.account_type));
   const months = Array.from(new Set(reports.map(r => monthKey(r.competencia)))).sort().reverse();
   const canFilterMine = Object.values(reportStats).some(s => s.hasMySignature !== null);
   const filtered = reports.filter(report => {
@@ -248,7 +249,7 @@ const FiscalReportsList = ({ onNavigateToPage }: FiscalReportsListProps) => {
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
-            <label className="space-y-1.5 block text-sm font-medium"><span>Conta</span><select className={selectClass} value={filters.account} onChange={e => setFilter('account', e.target.value)}><option value="all">Todas as contas</option>{accounts.map(a => <option key={a} value={a}>{a}</option>)}</select></label>
+            <label className="space-y-1.5 block text-sm font-medium"><span>Conta</span><select className={selectClass} value={filters.account} onChange={e => setFilter('account', e.target.value)}><option value="all">Todas as contas</option>{accounts.map(a => <option key={a} value={a}>{bankAccountLabel(a)}</option>)}</select></label>
             <label className="space-y-1.5 block text-sm font-medium"><span>Competência</span><select className={selectClass} value={filters.month} onChange={e => setFilter('month', e.target.value)}><option value="all">Todos os meses</option>{months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}</select></label>
             <label className="space-y-1.5 block text-sm font-medium"><span>Situação</span><select className={selectClass} value={filters.stage} onChange={e => setFilter('stage', e.target.value)}><option value="all">Todas as situações</option><option value="review">Em andamento</option><option value="treasury">Aguardando Tesouraria</option><option value="finished">Concluídos</option></select></label>
             <label className="space-y-1.5 block text-sm font-medium"><span>Assinaturas</span><select className={selectClass} value={filters.signature} onChange={e => setFilter('signature', e.target.value)}><option value="all">Todas</option><option value="council">Faltam assinaturas fiscais</option>{(canFilterMine || filters.signature === 'mine') && <option value="mine" disabled={!canFilterMine}>Falta minha assinatura</option>}</select></label>
@@ -313,7 +314,7 @@ const FiscalReportsList = ({ onNavigateToPage }: FiscalReportsListProps) => {
                         </span>
                         <span className="flex items-center gap-1">
                           <Building2 className="h-3.5 w-3.5" />
-                          {report.account_type}
+                          {bankAccountLabel(report.account_type)}
                         </span>
                       </div>
                     </div>

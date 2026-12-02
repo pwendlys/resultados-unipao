@@ -1,5 +1,6 @@
 
 import { useState } from 'react';
+import { BANK_ACCOUNTS } from '@/lib/bankAccounts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -66,10 +67,7 @@ const CategoryFilters = ({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Todas as Contas</SelectItem>
-              <SelectItem value="BOLETOS">Boletos</SelectItem>
-              <SelectItem value="MENSALIDADES E TX ADM">Mensalidades e Taxas Adm</SelectItem>
-              <SelectItem value="APORTE E JOIA">Aporte e Joia</SelectItem>
-              <SelectItem value="Cora">Cora</SelectItem>
+              {BANK_ACCOUNTS.map(account => <SelectItem key={account.value} value={account.value}>{account.label}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>

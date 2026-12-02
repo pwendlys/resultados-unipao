@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { BANK_ACCOUNTS, bankAccountColor, bankAccountLabel, type BankAccountType } from '@/lib/bankAccounts';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,30 +40,8 @@ interface UploadExtratoProps {
   onNavigateToPage?: (page: string) => void;
 }
 
-type AccountType = 'BOLETOS' | 'MENSALIDADES E TX ADM' | 'APORTE E JOIA' | 'Cora';
-
-const ACCOUNT_TYPES: { value: AccountType; label: string; description: string }[] = [
-  {
-    value: 'BOLETOS',
-    label: 'Boletos',
-    description: 'Boletos e pagamentos das mercadorias'
-  },
-  {
-    value: 'MENSALIDADES E TX ADM',
-    label: 'Mensalidades e Tx Adm',
-    description: 'Mensalidades de taxas administrativas e despesas da cooperativa'
-  },
-  {
-    value: 'APORTE E JOIA',
-    label: 'Aporte e Joia',
-    description: 'Aporte e joia dos cooperados e investimentos da cooperativa'
-  },
-  {
-    value: 'Cora',
-    label: 'Cora',
-    description: 'Conta bancária Cora'
-  }
-];
+type AccountType = BankAccountType;
+const ACCOUNT_TYPES = BANK_ACCOUNTS;
 
 const UploadExtrato = ({ onNavigateToPage }: UploadExtratoProps) => {
   const [files, setFiles] = useState<File[]>([]);
@@ -440,17 +419,11 @@ const UploadExtrato = ({ onNavigateToPage }: UploadExtratoProps) => {
   };
 
   const getAccountTypeBadge = (accountType: string) => {
-    const account = ACCOUNT_TYPES.find(type => type.value === accountType);
-    const colors = {
-      'BOLETOS': 'bg-blue-100 text-blue-800',
-      'MENSALIDADES E TX ADM': 'bg-orange-100 text-orange-800',
-      'APORTE E JOIA': 'bg-green-100 text-green-800',
-      'Cora': 'bg-purple-100 text-purple-800'
-    };
+
     
     return (
-      <Badge className={`${colors[accountType as AccountType] || 'bg-gray-100 text-gray-800'} text-xs`}>
-        {account?.label || accountType}
+      <Badge className={`${bankAccountColor(accountType)} text-xs`}>
+        {bankAccountLabel(accountType)}
       </Badge>
     );
   };

@@ -5,6 +5,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import type { BankAccountType } from '@/lib/bankAccounts';
 
 // Types para os dados
 export interface Extrato {
@@ -17,7 +18,7 @@ export interface Extrato {
   status: string;
   transactions_count: number;
   notes?: string;
-  account_type: 'BOLETOS' | 'MENSALIDADES E TX ADM' | 'APORTE E JOIA' | 'Cora';
+  account_type: BankAccountType;
   created_at: string;
   updated_at: string;
 }

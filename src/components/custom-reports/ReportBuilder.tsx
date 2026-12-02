@@ -20,7 +20,7 @@ import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { CustomReportConfig } from './CustomReports';
 import { Category } from '@/hooks/useCategories';
-import { ACCOUNT_TYPES } from '../reports/ReportFilters';
+import { BANK_ACCOUNTS as ACCOUNT_TYPES } from '@/lib/bankAccounts';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
 interface ReportBuilderProps {

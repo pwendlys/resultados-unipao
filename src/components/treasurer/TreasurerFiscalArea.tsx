@@ -52,6 +52,7 @@ import FiscalSignaturesModal from '@/components/fiscal/FiscalSignaturesModal';
 import FiscalDiligencesModal from '@/components/fiscal/FiscalDiligencesModal';
 import TreasurerSignatureModal from '@/components/treasurer/TreasurerSignatureModal';
 import { cn } from '@/lib/utils';
+import { accountFilterValues, bankAccountLabel } from '@/lib/bankAccounts';
 
 type ReportStage = 'review' | 'sign' | 'pdf' | 'finished' | 'unknown';
 const defaultFilters = { account: 'all', month: 'all', stage: 'all', pending: 'all', order: 'newest', search: '' };
@@ -151,7 +152,7 @@ const TreasurerFiscalArea = ({ onNavigateToPage }: TreasurerFiscalAreaProps) => 
       stage === 'pdf' && 'bg-blue-600 hover:bg-blue-600 text-white'
     )}>{stageLabels[stage]}</Badge>;
   };
-  const accounts = Array.from(new Set(reports.map(report => report.account_type))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const accounts = accountFilterValues(reports.map(report => report.account_type));
   const months = Array.from(new Set(reports.map(report => monthKey(report.competencia)))).sort().reverse();
   const setFilter = (key: keyof typeof defaultFilters, value: string) => setFilters(prev => ({ ...prev, [key]: value }));
   const refresh = () => { void reportsQuery.refetch(); void summaryQuery.refetch(); };
@@ -249,7 +250,7 @@ const TreasurerFiscalArea = ({ onNavigateToPage }: TreasurerFiscalAreaProps) => 
             <div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><input className={cn(selectClass, 'pl-9')} value={filters.search} onChange={e => setFilter('search', e.target.value)} placeholder="Nome, conta ou competência..." /></div>
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
-            <label className="space-y-1.5 block text-sm font-medium"><span>Conta</span><select className={selectClass} value={filters.account} onChange={e => setFilter('account', e.target.value)}><option value="all">Todas as contas</option>{accounts.map(account => <option key={account} value={account}>{account}</option>)}</select></label>
+            <label className="space-y-1.5 block text-sm font-medium"><span>Conta</span><select className={selectClass} value={filters.account} onChange={e => setFilter('account', e.target.value)}><option value="all">Todas as contas</option>{accounts.map(account => <option key={account} value={account}>{bankAccountLabel(account)}</option>)}</select></label>
             <label className="space-y-1.5 block text-sm font-medium"><span>Competência</span><select className={selectClass} value={filters.month} onChange={e => setFilter('month', e.target.value)}><option value="all">Todos os meses</option>{months.map(month => <option key={month} value={month}>{monthLabel(month)}</option>)}</select></label>
             <label className="space-y-1.5 block text-sm font-medium"><span>Situação</span><select className={selectClass} value={filters.stage} onChange={e => setFilter('stage', e.target.value)}><option value="all">Todas as situações</option>{stages.map(stage => <option key={stage} value={stage}>{stageLabels[stage]}</option>)}</select></label>
             <label className="space-y-1.5 block text-sm font-medium"><span>Pendências</span><select className={selectClass} value={filters.pending} onChange={e => setFilter('pending', e.target.value)}><option value="all">Todas</option><option value="fiscal">Faltam assinaturas fiscais</option><option value="review">Transações pendentes</option><option value="diligence">Diligências não confirmadas</option><option value="treasurer">Falta assinatura da Tesouraria</option><option value="pdf">Falta gerar o PDF</option></select></label>
@@ -604,7 +605,7 @@ const TreasurerReportCard = ({
           <div className="flex-1 min-w-0">
             <CardTitle className="text-lg truncate">{report.title}</CardTitle>
             <p className="text-sm text-muted-foreground mt-1">
-              {report.competencia} • {report.account_type}
+              {report.competencia} • {bankAccountLabel(report.account_type)}
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">

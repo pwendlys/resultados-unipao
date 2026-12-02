@@ -240,6 +240,10 @@ const SendReports = () => {
 
   const handleSendToFiscal = async () => {
     if (isSendingFiscal) return;
+    if (reportConfig.selectedAccounts.length !== 1 || reportConfig.selectedAccounts.includes('ALL')) {
+      toast({ title: 'Selecione uma conta', description: 'Cada relatório fiscal deve corresponder a uma única conta bancária.', variant: 'destructive' });
+      return;
+    }
     
     try {
       setIsSendingFiscal(true);

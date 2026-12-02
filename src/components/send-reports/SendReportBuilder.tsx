@@ -20,7 +20,7 @@ import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { SendReportConfig } from './SendReports';
 import { Category } from '@/hooks/useCategories';
-import { ACCOUNT_TYPES } from '../reports/ReportFilters';
+import { BANK_ACCOUNTS as ACCOUNT_TYPES } from '@/lib/bankAccounts';
 
 interface SendReportBuilderProps {
   config: SendReportConfig;
